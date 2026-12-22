@@ -1,3 +1,5 @@
+import { ArrayBufferTarget, Muxer } from "./vendor/mp4-muxer.mjs";
+
 const DEFAULT_RAMP = " .:-=+*#%@";
 const DENSE_RAMP =
   " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
@@ -124,6 +126,7 @@ const state = {
   lastLoopTick: 0,
   rafId: null,
   recorder: null,
+  mp4Exporter: null,
 };
 
 function formatBytes(bytes) {
@@ -171,8 +174,10 @@ function updateGridGeometry(srcW, srcH) {
   state.marginX = 16;
   state.marginY = 16;
 
-  els.canvas.width = cols * state.cellW + state.marginX * 2;
-  els.canvas.height = rows * state.cellH + state.marginY * 2;
+  const rawW = cols * state.cellW + state.marginX * 2;
+  const rawH = rows * state.cellH + state.marginY * 2;
+  els.canvas.width = rawW + (rawW % 2);
+  els.canvas.height = rawH + (rawH % 2);
   ctx.font = `${fontSize}px "JetBrains Mono", Menlo, Consolas, monospace`;
   ctx.textBaseline = "top";
 }
@@ -368,6 +373,9 @@ function renderScatterStep(progress) {
 }
 
 function stopCurrentSource() {
+  if (state.mp4Exporter && !state.mp4Exporter.stopping) {
+    finishMp4Export();
+  }
   if (state.recorder && state.recorder.state === "recording") {
     state.recorder.stop();
   }
@@ -495,6 +503,7 @@ function mainLoop(now) {
     }
     if (state.particles.length > 0) {
       renderScatterStep(progress);
+      captureFrameToMp4Exporter(now, true);
     }
     if (progress >= 1) {
       state.inIntro = false;
@@ -516,6 +525,7 @@ function mainLoop(now) {
       els.timeCounter.textContent = `${formatTime(els.video.currentTime)} / ${formatTime(els.video.duration)}`;
     }
     renderCurrentSourceFrame();
+    captureFrameToMp4Exporter(now, false);
   }
 
   state.rafId = requestAnimationFrame(mainLoop);
@@ -625,52 +635,178 @@ async function startWebcamMode() {
   }
 }
 
-function pickSupportedRecorderOptions(hasAudio) {
-  if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
-    return { mimeType: "", ext: "mp4" };
+function downloadExportedBlob(blob, ext) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `ascii-render.${ext}`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+async function findSupportedH264Config(width, height, fps) {
+  if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") {
+    return null;
   }
-  const mp4Candidates = hasAudio
+  const codecs = [
+    "avc1.4d002a",
+    "avc1.4d0033",
+    "avc1.42E01E",
+    "avc1.42001f",
+    "avc1.64002a",
+    "avc1.640033",
+  ];
+  for (const codec of codecs) {
+    const config = {
+      codec,
+      width,
+      height,
+      bitrate: 6_000_000,
+      framerate: fps,
+    };
+    try {
+      const support = await VideoEncoder.isConfigSupported(config);
+      if (support.supported) return config;
+    } catch {
+      // Try next H.264 profile
+    }
+  }
+  return null;
+}
+
+async function trySetupAudioPipeline(muxer) {
+  if (
+    state.mode !== "video" ||
+    els.muteInput.checked ||
+    typeof AudioEncoder === "undefined" ||
+    typeof MediaStreamTrackProcessor === "undefined"
+  ) {
+    return null;
+  }
+  const captureFn = els.video.captureStream || els.video.mozCaptureStream;
+  if (typeof captureFn !== "function") return null;
+
+  let audioTrack = null;
+  try {
+    const stream = captureFn.call(els.video);
+    audioTrack = stream.getAudioTracks()[0] || null;
+  } catch {
+    return null;
+  }
+  if (!audioTrack) return null;
+
+  const settings = audioTrack.getSettings ? audioTrack.getSettings() : {};
+  const sampleRate = settings.sampleRate || 48000;
+  const numberOfChannels = Math.min(2, Math.max(1, settings.channelCount || 2));
+  const audioConfig = {
+    codec: "mp4a.40.2",
+    numberOfChannels,
+    sampleRate,
+    bitrate: 128_000,
+  };
+
+  try {
+    const support = await AudioEncoder.isConfigSupported(audioConfig);
+    if (!support.supported) return null;
+  } catch {
+    return null;
+  }
+
+  return { audioTrack, audioConfig };
+}
+
+function captureFrameToMp4Exporter(now, isIntro) {
+  const exp = state.mp4Exporter;
+  if (!exp || exp.stopping || exp.encoder.state !== "configured") return;
+  if (isIntro && now - exp.lastCaptureMs < 1000 / exp.fps) return;
+
+  exp.lastCaptureMs = now;
+  let timestampUs = Math.max(0, Math.round((now - exp.startTimeMs) * 1000));
+  if (timestampUs <= exp.lastTimestampUs) {
+    timestampUs = exp.lastTimestampUs + Math.round(1_000_000 / exp.fps);
+  }
+  exp.lastTimestampUs = timestampUs;
+
+  const frame = new VideoFrame(els.canvas, { timestamp: timestampUs });
+  exp.encoder.encode(frame, { keyFrame: exp.frameCount % exp.fps === 0 });
+  frame.close();
+  exp.frameCount += 1;
+}
+
+async function finishMp4Export() {
+  const exp = state.mp4Exporter;
+  if (!exp || exp.stopping) return;
+  exp.stopping = true;
+  if (exp.autoStopTimer !== null) {
+    clearTimeout(exp.autoStopTimer);
+  }
+  els.video.onended = null;
+  els.video.loop = true;
+
+  try {
+    if (exp.audioReader) {
+      await exp.audioReader.cancel().catch(() => {});
+    }
+    if (exp.audioEncoder && exp.audioEncoder.state === "configured") {
+      await exp.audioEncoder.flush().catch(() => {});
+      exp.audioEncoder.close();
+    }
+    if (exp.encoder.state === "configured") {
+      await exp.encoder.flush();
+      exp.encoder.close();
+    }
+    exp.muxer.finalize();
+    const blob = new Blob([exp.muxer.target.buffer], { type: "video/mp4" });
+    downloadExportedBlob(blob, "mp4");
+    setStatus(`Saved ascii-render.mp4 (${exp.frameCount} frames) with your selected settings.`);
+  } catch (err) {
+    setStatus(`MP4 export error: ${err.message || "Encoding failed"}`, true);
+  } finally {
+    state.mp4Exporter = null;
+    els.exportBtn.textContent = "Export MP4";
+    els.exportBtn.disabled = false;
+  }
+}
+
+function pickFallbackMediaRecorder(stream, hasAudio) {
+  const candidates = hasAudio
     ? [
-        { mimeType: "video/mp4;codecs=avc1.42E01E,mp4a.40.2", ext: "mp4" },
-        { mimeType: "video/mp4;codecs=avc1,mp4a.40.2", ext: "mp4" },
-        { mimeType: "video/mp4;codecs=avc1", ext: "mp4" },
-        { mimeType: "video/mp4", ext: "mp4" },
+        "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+        "video/mp4;codecs=avc1,mp4a.40.2",
+        "video/mp4;codecs=avc1,opus",
+        "video/mp4",
+        "video/webm;codecs=vp9,opus",
+        "video/webm",
       ]
     : [
-        { mimeType: "video/mp4;codecs=avc1.42E01E", ext: "mp4" },
-        { mimeType: "video/mp4;codecs=avc1", ext: "mp4" },
-        { mimeType: "video/mp4", ext: "mp4" },
+        "video/mp4;codecs=avc1.42E01E",
+        "video/mp4;codecs=avc1",
+        "video/mp4",
+        "video/webm;codecs=vp9",
+        "video/webm",
       ];
-  const webmCandidates = [
-    { mimeType: "video/webm;codecs=vp9,opus", ext: "webm" },
-    { mimeType: "video/webm;codecs=vp9", ext: "webm" },
-    { mimeType: "video/webm", ext: "webm" },
-  ];
-  for (const item of [...mp4Candidates, ...webmCandidates]) {
-    if (MediaRecorder.isTypeSupported(item.mimeType)) return item;
+
+  for (const mimeType of candidates) {
+    if (typeof MediaRecorder.isTypeSupported === "function" && !MediaRecorder.isTypeSupported(mimeType)) {
+      continue;
+    }
+    try {
+      const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 });
+      return { recorder, ext: mimeType.includes("mp4") ? "mp4" : "webm" };
+    } catch {
+      // Try next codec candidate
+    }
   }
-  return { mimeType: "", ext: "webm" };
+  const recorder = new MediaRecorder(stream);
+  const ext = recorder.mimeType && recorder.mimeType.includes("mp4") ? "mp4" : "webm";
+  return { recorder, ext };
 }
 
-function createMediaRecorder(stream, chosen) {
-  const options = { videoBitsPerSecond: 6_000_000 };
-  if (chosen.mimeType) {
-    options.mimeType = chosen.mimeType;
-  }
-  try {
-    return new MediaRecorder(stream, options);
-  } catch {
-    return new MediaRecorder(stream);
-  }
-}
-
-function toggleExportVideo() {
-  if (state.recorder && state.recorder.state === "recording") {
-    state.recorder.stop();
-    return;
-  }
+function startMediaRecorderFallback() {
   if (typeof MediaRecorder === "undefined" || typeof els.canvas.captureStream !== "function") {
-    setStatus("Video export is not supported in this browser — use screen recording instead.", true);
+    setStatus("MP4 export is not supported in this browser — use screen recording instead.", true);
     return;
   }
 
@@ -682,50 +818,36 @@ function toggleExportVideo() {
     const captureFn = els.video.captureStream || els.video.mozCaptureStream;
     if (typeof captureFn === "function") {
       try {
-        const mediaStream = captureFn.call(els.video);
-        tracks.push(...mediaStream.getAudioTracks());
+        tracks.push(...captureFn.call(els.video).getAudioTracks());
       } catch {
-        // Proceed with video-only export if browser blocks audio track capture
+        // Proceed without audio track
       }
     }
   }
 
   const combinedStream = new MediaStream(tracks);
-  const hasAudio = combinedStream.getAudioTracks().length > 0;
-  const chosen = pickSupportedRecorderOptions(hasAudio);
-  const recorder = createMediaRecorder(combinedStream, chosen);
+  const { recorder, ext } = pickFallbackMediaRecorder(
+    combinedStream,
+    combinedStream.getAudioTracks().length > 0
+  );
   const chunks = [];
   let autoStopTimer = null;
   state.recorder = recorder;
-
-  const cleanupExportHooks = () => {
-    if (autoStopTimer !== null) {
-      clearTimeout(autoStopTimer);
-      autoStopTimer = null;
-    }
-    els.video.onended = null;
-    els.video.loop = true;
-  };
 
   recorder.ondataavailable = (e) => {
     if (e.data.size > 0) chunks.push(e.data);
   };
   recorder.onstop = () => {
-    cleanupExportHooks();
-    const blobType = recorder.mimeType || chosen.mimeType || `video/${chosen.ext}`;
-    const ext = blobType.includes("mp4") ? "mp4" : chosen.ext;
-    const blob = new Blob(chunks, { type: blobType });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `ascii-render.${ext}`;
-    a.click();
-    URL.revokeObjectURL(url);
+    if (autoStopTimer !== null) clearTimeout(autoStopTimer);
+    els.video.onended = null;
+    els.video.loop = true;
+    const blobType = recorder.mimeType || `video/${ext}`;
+    const finalExt = blobType.includes("mp4") ? "mp4" : ext;
+    downloadExportedBlob(new Blob(chunks, { type: blobType }), finalExt);
     els.exportBtn.textContent = "Export MP4";
-    setStatus(`Saved ascii-render.${ext} with your selected settings.`);
+    setStatus(`Saved ascii-render.${finalExt} with your selected settings.`);
   };
 
-  // Start recording from frame 0 with current scatter intro, speed, theme, and ramp settings
   if (state.mode === "video") {
     els.video.loop = false;
     els.video.currentTime = 0;
@@ -750,11 +872,128 @@ function toggleExportVideo() {
 
   recorder.start(250);
   els.exportBtn.textContent = "Stop & Save";
-  const formatLabel = chosen.ext.toUpperCase();
+  setStatus(`Recording as ${ext.toUpperCase()}...`);
+}
+
+async function toggleExportVideo() {
+  if (state.mp4Exporter) {
+    await finishMp4Export();
+    return;
+  }
+  if (state.recorder && state.recorder.state === "recording") {
+    state.recorder.stop();
+    return;
+  }
+
+  const fps = state.targetFps || 30;
+  const videoConfig = await findSupportedH264Config(els.canvas.width, els.canvas.height, fps);
+  if (!videoConfig) {
+    startMediaRecorderFallback();
+    return;
+  }
+
+  const audioSetup = await trySetupAudioPipeline();
+  const muxerOptions = {
+    target: new ArrayBufferTarget(),
+    video: {
+      codec: "avc",
+      width: els.canvas.width,
+      height: els.canvas.height,
+    },
+    fastStart: "in-memory",
+    firstTimestampBehavior: "offset",
+  };
+  if (audioSetup) {
+    muxerOptions.audio = {
+      codec: "aac",
+      numberOfChannels: audioSetup.audioConfig.numberOfChannels,
+      sampleRate: audioSetup.audioConfig.sampleRate,
+    };
+  }
+
+  const muxer = new Muxer(muxerOptions);
+  const encoder = new VideoEncoder({
+    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+    error: (err) => setStatus(`Video encoder error: ${err.message}`, true),
+  });
+  encoder.configure(videoConfig);
+
+  let audioEncoder = null;
+  let audioReader = null;
+  if (audioSetup) {
+    audioEncoder = new AudioEncoder({
+      output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+      error: () => {},
+    });
+    audioEncoder.configure(audioSetup.audioConfig);
+    const processor = new MediaStreamTrackProcessor({ track: audioSetup.audioTrack });
+    audioReader = processor.readable.getReader();
+  }
+
+  const startTimeMs = performance.now();
+  const exp = {
+    muxer,
+    encoder,
+    audioEncoder,
+    audioReader,
+    fps,
+    frameCount: 0,
+    startTimeMs,
+    lastCaptureMs: 0,
+    lastTimestampUs: -1,
+    autoStopTimer: null,
+    stopping: false,
+  };
+  state.mp4Exporter = exp;
+
+  if (audioReader && audioEncoder) {
+    (async () => {
+      while (!exp.stopping) {
+        const { value: audioData, done } = await audioReader.read();
+        if (done || exp.stopping) {
+          if (audioData) audioData.close();
+          break;
+        }
+        try {
+          if (audioEncoder.state === "configured") {
+            audioEncoder.encode(audioData);
+          }
+        } catch {
+          // Ignore incompatible audio frames
+        } finally {
+          audioData.close();
+        }
+      }
+    })().catch(() => {});
+  }
+
+  if (state.mode === "video") {
+    els.video.loop = false;
+    els.video.currentTime = 0;
+    els.video.onended = () => {
+      finishMp4Export();
+    };
+    state.paused = false;
+    state.particles = [];
+    els.playPauseBtn.textContent = "Pause";
+    startIntroOnCurrentSource();
+  } else if (state.mode === "demo") {
+    state.demoTime = 0;
+    state.paused = false;
+    state.particles = [];
+    els.playPauseBtn.textContent = "Pause";
+    startIntroOnCurrentSource();
+    const clipMs = (5.0 / getPlaybackSpeed() + (parseFloat(els.introInput.value) || 0)) * 1000;
+    exp.autoStopTimer = setTimeout(() => {
+      finishMp4Export();
+    }, clipMs);
+  }
+
+  els.exportBtn.textContent = "Stop & Save";
   setStatus(
     state.mode === "webcam"
-      ? `Recording ${formatLabel}... tap 'Stop & Save' when done.`
-      : `Recording full clip as ${formatLabel} with your current settings...`
+      ? "Encoding MP4 (H.264)... tap 'Stop & Save' when done."
+      : "Encoding full clip as MP4 (H.264) with your selected settings..."
   );
 }
 
