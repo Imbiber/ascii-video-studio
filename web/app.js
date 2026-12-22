@@ -368,6 +368,9 @@ function renderScatterStep(progress) {
 }
 
 function stopCurrentSource() {
+  if (state.recorder && state.recorder.state === "recording") {
+    state.recorder.stop();
+  }
   if (state.rafId !== null) {
     cancelAnimationFrame(state.rafId);
     state.rafId = null;
@@ -622,59 +625,137 @@ async function startWebcamMode() {
   }
 }
 
-function pickSupportedRecorderOptions() {
+function pickSupportedRecorderOptions(hasAudio) {
   if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
-    return { mimeType: "", ext: "webm" };
+    return { mimeType: "", ext: "mp4" };
   }
-  const candidates = [
+  const mp4Candidates = hasAudio
+    ? [
+        { mimeType: "video/mp4;codecs=avc1.42E01E,mp4a.40.2", ext: "mp4" },
+        { mimeType: "video/mp4;codecs=avc1,mp4a.40.2", ext: "mp4" },
+        { mimeType: "video/mp4;codecs=avc1", ext: "mp4" },
+        { mimeType: "video/mp4", ext: "mp4" },
+      ]
+    : [
+        { mimeType: "video/mp4;codecs=avc1.42E01E", ext: "mp4" },
+        { mimeType: "video/mp4;codecs=avc1", ext: "mp4" },
+        { mimeType: "video/mp4", ext: "mp4" },
+      ];
+  const webmCandidates = [
+    { mimeType: "video/webm;codecs=vp9,opus", ext: "webm" },
     { mimeType: "video/webm;codecs=vp9", ext: "webm" },
     { mimeType: "video/webm", ext: "webm" },
-    { mimeType: "video/mp4", ext: "mp4" },
   ];
-  for (const item of candidates) {
+  for (const item of [...mp4Candidates, ...webmCandidates]) {
     if (MediaRecorder.isTypeSupported(item.mimeType)) return item;
   }
   return { mimeType: "", ext: "webm" };
 }
 
-function toggleExportWebM() {
+function createMediaRecorder(stream, chosen) {
+  const options = { videoBitsPerSecond: 6_000_000 };
+  if (chosen.mimeType) {
+    options.mimeType = chosen.mimeType;
+  }
+  try {
+    return new MediaRecorder(stream, options);
+  } catch {
+    return new MediaRecorder(stream);
+  }
+}
+
+function toggleExportVideo() {
   if (state.recorder && state.recorder.state === "recording") {
     state.recorder.stop();
     return;
   }
   if (typeof MediaRecorder === "undefined" || typeof els.canvas.captureStream !== "function") {
-    setStatus("Video export is not supported in this mobile browser — use screen recording instead.", true);
+    setStatus("Video export is not supported in this browser — use screen recording instead.", true);
     return;
   }
 
   const fps = state.targetFps || 30;
-  const stream = els.canvas.captureStream(fps);
-  const chosen = pickSupportedRecorderOptions();
-  const recorder = chosen.mimeType
-    ? new MediaRecorder(stream, { mimeType: chosen.mimeType })
-    : new MediaRecorder(stream);
+  const canvasStream = els.canvas.captureStream(fps);
+  const tracks = [...canvasStream.getVideoTracks()];
+
+  if (state.mode === "video" && !els.muteInput.checked) {
+    const captureFn = els.video.captureStream || els.video.mozCaptureStream;
+    if (typeof captureFn === "function") {
+      try {
+        const mediaStream = captureFn.call(els.video);
+        tracks.push(...mediaStream.getAudioTracks());
+      } catch {
+        // Proceed with video-only export if browser blocks audio track capture
+      }
+    }
+  }
+
+  const combinedStream = new MediaStream(tracks);
+  const hasAudio = combinedStream.getAudioTracks().length > 0;
+  const chosen = pickSupportedRecorderOptions(hasAudio);
+  const recorder = createMediaRecorder(combinedStream, chosen);
   const chunks = [];
+  let autoStopTimer = null;
   state.recorder = recorder;
+
+  const cleanupExportHooks = () => {
+    if (autoStopTimer !== null) {
+      clearTimeout(autoStopTimer);
+      autoStopTimer = null;
+    }
+    els.video.onended = null;
+    els.video.loop = true;
+  };
 
   recorder.ondataavailable = (e) => {
     if (e.data.size > 0) chunks.push(e.data);
   };
   recorder.onstop = () => {
-    const blobType = chosen.mimeType || "video/webm";
+    cleanupExportHooks();
+    const blobType = recorder.mimeType || chosen.mimeType || `video/${chosen.ext}`;
+    const ext = blobType.includes("mp4") ? "mp4" : chosen.ext;
     const blob = new Blob(chunks, { type: blobType });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `ascii-render.${chosen.ext}`;
+    a.download = `ascii-render.${ext}`;
     a.click();
     URL.revokeObjectURL(url);
-    els.exportBtn.textContent = "Export Video";
-    setStatus(`Saved ascii-render.${chosen.ext}.`);
+    els.exportBtn.textContent = "Export MP4";
+    setStatus(`Saved ascii-render.${ext} with your selected settings.`);
   };
 
-  recorder.start();
+  // Start recording from frame 0 with current scatter intro, speed, theme, and ramp settings
+  if (state.mode === "video") {
+    els.video.loop = false;
+    els.video.currentTime = 0;
+    els.video.onended = () => {
+      if (recorder.state === "recording") recorder.stop();
+    };
+    state.paused = false;
+    state.particles = [];
+    els.playPauseBtn.textContent = "Pause";
+    startIntroOnCurrentSource();
+  } else if (state.mode === "demo") {
+    state.demoTime = 0;
+    state.paused = false;
+    state.particles = [];
+    els.playPauseBtn.textContent = "Pause";
+    startIntroOnCurrentSource();
+    const clipMs = (5.0 / getPlaybackSpeed() + (parseFloat(els.introInput.value) || 0)) * 1000;
+    autoStopTimer = setTimeout(() => {
+      if (recorder.state === "recording") recorder.stop();
+    }, clipMs);
+  }
+
+  recorder.start(250);
   els.exportBtn.textContent = "Stop & Save";
-  setStatus("Recording ASCII canvas... tap 'Stop & Save' when done.");
+  const formatLabel = chosen.ext.toUpperCase();
+  setStatus(
+    state.mode === "webcam"
+      ? `Recording ${formatLabel}... tap 'Stop & Save' when done.`
+      : `Recording full clip as ${formatLabel} with your current settings...`
+  );
 }
 
 els.colsInput.addEventListener("input", () => {
@@ -784,7 +865,7 @@ window.addEventListener("keydown", (e) => {
   else if (e.key === "]") applyPlaybackSpeed(getPlaybackSpeed() + 0.25);
 });
 
-els.exportBtn.addEventListener("click", toggleExportWebM);
+els.exportBtn.addEventListener("click", toggleExportVideo);
 
 if (window.innerWidth <= 640) {
   els.colsInput.value = "70";
