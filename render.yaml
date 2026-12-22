@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: ascii-video-studio
+    runtime: docker
+    plan: standard
+    healthCheckPath: /api/health
+    envVars:
+      - key: MAX_UPLOAD_MB
+        value: "500"
+      - key: CHUNK_SIZE_BYTES
+        value: "5242880"
+      - key: MAX_JOB_FRAMES
+        value: "1800"
