@@ -173,6 +173,7 @@ function updateGridGeometry(srcW, srcH) {
   const rawH = rows * state.cellH + state.marginY * 2;
   els.canvas.width = rawW + (rawW % 2);
   els.canvas.height = rawH + (rawH % 2);
+  els.canvas.style.aspectRatio = `${els.canvas.width} / ${els.canvas.height}`;
   ctx.font = `${fontSize}px "JetBrains Mono", Menlo, Consolas, monospace`;
   ctx.textBaseline = "top";
 }
