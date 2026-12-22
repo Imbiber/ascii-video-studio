@@ -72,6 +72,8 @@ const els = {
   colsVal: document.getElementById("colsVal"),
   fpsPills: Array.from(document.querySelectorAll("#fpsPills .fps-pill")),
   fpsVal: document.getElementById("fpsVal"),
+  rotatePills: Array.from(document.querySelectorAll("#rotatePills .rotate-pill")),
+  rotateVal: document.getElementById("rotateVal"),
   introInput: document.getElementById("introInput"),
   introVal: document.getElementById("introVal"),
   speedInput: document.getElementById("speedInput"),
@@ -118,6 +120,9 @@ const state = {
   contrastHigh: 240,
   theme: "color",
   targetFps: 30,
+  rotation: 0,
+  srcWidth: 640,
+  srcHeight: 360,
   demoTime: 0,
   lastRenderTime: 0,
   lastLoopTick: 0,
@@ -152,8 +157,14 @@ function getActiveRamp() {
 }
 
 function updateGridGeometry(srcW, srcH) {
+  state.srcWidth = srcW;
+  state.srcHeight = srcH;
+  const swapped = state.rotation === 90 || state.rotation === 270;
+  const effW = swapped ? srcH : srcW;
+  const effH = swapped ? srcW : srcH;
+
   const cols = parseInt(els.colsInput.value, 10) || 120;
-  const rows = Math.max(1, Math.round(cols * (srcH / srcW) * 0.55));
+  const rows = Math.max(1, Math.round(cols * (effH / effW) * 0.55));
   state.cols = cols;
   state.rows = rows;
 
@@ -176,6 +187,22 @@ function updateGridGeometry(srcW, srcH) {
   els.canvas.style.aspectRatio = `${els.canvas.width} / ${els.canvas.height}`;
   ctx.font = `${fontSize}px "JetBrains Mono", Menlo, Consolas, monospace`;
   ctx.textBaseline = "top";
+}
+
+function refreshGridForCurrentSource() {
+  if (state.mode === "video") {
+    updateGridGeometry(els.video.videoWidth || state.srcWidth, els.video.videoHeight || state.srcHeight);
+  } else if (state.mode === "demo") {
+    updateGridGeometry(demoCanvas.width, demoCanvas.height);
+  } else if (state.mode === "webcam") {
+    updateGridGeometry(els.video.videoWidth || state.srcWidth, els.video.videoHeight || state.srcHeight);
+  }
+  if (state.inIntro) {
+    state.particles = [];
+  }
+  if (!state.inIntro && state.mode !== "idle") {
+    renderCurrentSourceFrame();
+  }
 }
 
 function drawProceduralDemo(t) {
@@ -227,12 +254,19 @@ function sampleSourceToAscii(sourceElement, mirror = false) {
   const cols = state.cols;
   const rows = state.rows;
 
+  const swapped = state.rotation === 90 || state.rotation === 270;
+  const drawW = swapped ? rows : cols;
+  const drawH = swapped ? cols : rows;
+
   sampleCtx.save();
+  sampleCtx.translate(cols / 2, rows / 2);
   if (mirror) {
-    sampleCtx.translate(cols, 0);
     sampleCtx.scale(-1, 1);
   }
-  sampleCtx.drawImage(sourceElement, 0, 0, cols, rows);
+  if (state.rotation !== 0) {
+    sampleCtx.rotate((state.rotation * Math.PI) / 180);
+  }
+  sampleCtx.drawImage(sourceElement, -drawW / 2, -drawH / 2, drawW, drawH);
   sampleCtx.restore();
 
   const rgba = sampleCtx.getImageData(0, 0, cols, rows).data;
@@ -624,13 +658,7 @@ async function startWebcamMode() {
 
 els.colsInput.addEventListener("input", () => {
   els.colsVal.textContent = els.colsInput.value;
-  if (state.mode === "video") {
-    updateGridGeometry(els.video.videoWidth || 640, els.video.videoHeight || 360);
-  } else if (state.mode === "demo") {
-    updateGridGeometry(demoCanvas.width, demoCanvas.height);
-  } else if (state.mode === "webcam") {
-    updateGridGeometry(els.video.videoWidth || 640, els.video.videoHeight || 480);
-  }
+  refreshGridForCurrentSource();
 });
 
 for (const pill of els.fpsPills) {
@@ -641,6 +669,18 @@ for (const pill of els.fpsPills) {
     for (const p of els.fpsPills) {
       p.classList.toggle("active", p === pill);
     }
+  });
+}
+
+for (const pill of els.rotatePills) {
+  pill.addEventListener("click", () => {
+    const nextRot = parseInt(pill.dataset.rotate, 10) || 0;
+    state.rotation = nextRot;
+    els.rotateVal.textContent = `${nextRot}°`;
+    for (const p of els.rotatePills) {
+      p.classList.toggle("active", p === pill);
+    }
+    refreshGridForCurrentSource();
   });
 }
 

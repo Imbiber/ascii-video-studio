@@ -501,7 +501,8 @@ select {
 
 .speed-pills,
 .theme-pills,
-.fps-pills {
+.fps-pills,
+.rotate-pills {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
@@ -513,7 +514,8 @@ select {
 }
 
 .theme-pills,
-.fps-pills {
+.fps-pills,
+.rotate-pills {
   width: 100%;
   display: grid;
 }
@@ -522,13 +524,15 @@ select {
   grid-template-columns: repeat(3, 1fr);
 }
 
-.fps-pills {
+.fps-pills,
+.rotate-pills {
   grid-template-columns: repeat(4, 1fr);
 }
 
 .speed-pill,
 .theme-pill,
-.fps-pill {
+.fps-pill,
+.rotate-pill {
   border: 2px solid transparent;
   padding: 5px 9px;
   font-family: var(--pixel-ui);
@@ -545,14 +549,16 @@ select {
 
 .speed-pill:hover:not(:disabled),
 .theme-pill:hover:not(:disabled),
-.fps-pill:hover:not(:disabled) {
+.fps-pill:hover:not(:disabled),
+.rotate-pill:hover:not(:disabled) {
   color: #ffffff;
   background: #333946;
 }
 
 .speed-pill.active,
 .theme-pill.active,
-.fps-pill.active {
+.fps-pill.active,
+.rotate-pill.active {
   background: var(--green);
   color: #ffffff;
   border-color: #0b0c10;
@@ -636,7 +642,8 @@ select {
 
 .speed-pill:disabled,
 .theme-pill:disabled,
-.fps-pill:disabled {
+.fps-pill:disabled,
+.rotate-pill:disabled {
   opacity: 0.42;
   cursor: not-allowed;
 }
@@ -727,7 +734,8 @@ select {
 
   .theme-pill,
   .speed-pill,
-  .fps-pill {
+  .fps-pill,
+  .rotate-pill {
     padding: 8px 6px;
     font-size: 0.68rem;
   }
