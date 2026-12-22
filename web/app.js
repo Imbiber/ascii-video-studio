@@ -646,31 +646,54 @@ function downloadExportedBlob(blob, ext) {
   URL.revokeObjectURL(url);
 }
 
+async function seekVideoToStart() {
+  if (state.mode !== "video") return;
+  els.video.pause();
+  if (els.video.currentTime === 0 && els.video.readyState >= 2) return;
+  await new Promise((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      els.video.removeEventListener("seeked", done);
+      resolve();
+    };
+    els.video.addEventListener("seeked", done, { once: true });
+    els.video.currentTime = 0;
+    setTimeout(done, 600);
+  });
+}
+
 async function findSupportedH264Config(width, height, fps) {
   if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") {
     return null;
   }
   const codecs = [
-    "avc1.4d002a",
-    "avc1.4d0033",
     "avc1.42E01E",
+    "avc1.4d002a",
     "avc1.42001f",
     "avc1.64002a",
+    "avc1.4d0033",
     "avc1.640033",
   ];
-  for (const codec of codecs) {
-    const config = {
-      codec,
-      width,
-      height,
-      bitrate: 6_000_000,
-      framerate: fps,
-    };
-    try {
-      const support = await VideoEncoder.isConfigSupported(config);
-      if (support.supported) return config;
-    } catch {
-      // Try next H.264 profile
+  const hwModes = ["no-preference", "prefer-software"];
+  for (const hardwareAcceleration of hwModes) {
+    for (const codec of codecs) {
+      const config = {
+        codec,
+        width,
+        height,
+        bitrate: 6_000_000,
+        framerate: fps,
+        hardwareAcceleration,
+        avc: { format: "avc" },
+      };
+      try {
+        const support = await VideoEncoder.isConfigSupported(config);
+        if (support.supported) return config;
+      } catch {
+        // Try next H.264 profile
+      }
     }
   }
   return null;
@@ -730,9 +753,14 @@ function captureFrameToMp4Exporter(now, isIntro) {
   exp.lastTimestampUs = timestampUs;
 
   const frame = new VideoFrame(els.canvas, { timestamp: timestampUs });
-  exp.encoder.encode(frame, { keyFrame: exp.frameCount % exp.fps === 0 });
-  frame.close();
-  exp.frameCount += 1;
+  try {
+    exp.encoder.encode(frame, { keyFrame: exp.frameCount % exp.fps === 0 });
+    exp.frameCount += 1;
+  } catch (err) {
+    exp.encoderError = err.message || "Frame encode failed";
+  } finally {
+    frame.close();
+  }
 }
 
 async function finishMp4Export() {
@@ -756,6 +784,12 @@ async function finishMp4Export() {
     if (exp.encoder.state === "configured") {
       await exp.encoder.flush();
       exp.encoder.close();
+    }
+    if (exp.encoderError) {
+      throw new Error(exp.encoderError);
+    }
+    if (exp.videoChunkCount === 0 || !exp.hasDecoderConfig) {
+      throw new Error("No video frames were encoded yet — let the clip play for a moment before stopping.");
     }
     exp.muxer.finalize();
     const blob = new Blob([exp.muxer.target.buffer], { type: "video/mp4" });
@@ -911,12 +945,45 @@ async function toggleExportVideo() {
     };
   }
 
+  if (state.mode === "video") {
+    els.video.loop = false;
+    await seekVideoToStart();
+  }
+
   const muxer = new Muxer(muxerOptions);
+  const startTimeMs = performance.now();
+  const exp = {
+    muxer,
+    encoder: null,
+    audioEncoder: null,
+    audioReader: null,
+    fps,
+    frameCount: 0,
+    videoChunkCount: 0,
+    hasDecoderConfig: false,
+    encoderError: null,
+    startTimeMs,
+    lastCaptureMs: 0,
+    lastTimestampUs: -1,
+    autoStopTimer: null,
+    stopping: false,
+  };
+
   const encoder = new VideoEncoder({
-    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
-    error: (err) => setStatus(`Video encoder error: ${err.message}`, true),
+    output: (chunk, meta) => {
+      exp.videoChunkCount += 1;
+      if (meta?.decoderConfig) {
+        exp.hasDecoderConfig = true;
+      }
+      muxer.addVideoChunk(chunk, meta);
+    },
+    error: (err) => {
+      exp.encoderError = err.message || "VideoEncoder failed";
+      setStatus(`Video encoder error: ${exp.encoderError}`, true);
+    },
   });
   encoder.configure(videoConfig);
+  exp.encoder = encoder;
 
   let audioEncoder = null;
   let audioReader = null;
@@ -928,22 +995,10 @@ async function toggleExportVideo() {
     audioEncoder.configure(audioSetup.audioConfig);
     const processor = new MediaStreamTrackProcessor({ track: audioSetup.audioTrack });
     audioReader = processor.readable.getReader();
+    exp.audioEncoder = audioEncoder;
+    exp.audioReader = audioReader;
   }
 
-  const startTimeMs = performance.now();
-  const exp = {
-    muxer,
-    encoder,
-    audioEncoder,
-    audioReader,
-    fps,
-    frameCount: 0,
-    startTimeMs,
-    lastCaptureMs: 0,
-    lastTimestampUs: -1,
-    autoStopTimer: null,
-    stopping: false,
-  };
   state.mp4Exporter = exp;
 
   if (audioReader && audioEncoder) {
@@ -968,8 +1023,6 @@ async function toggleExportVideo() {
   }
 
   if (state.mode === "video") {
-    els.video.loop = false;
-    els.video.currentTime = 0;
     els.video.onended = () => {
       finishMp4Export();
     };
@@ -977,16 +1030,27 @@ async function toggleExportVideo() {
     state.particles = [];
     els.playPauseBtn.textContent = "Pause";
     startIntroOnCurrentSource();
+    if (!state.inIntro) {
+      renderCurrentSourceFrame();
+      captureFrameToMp4Exporter(performance.now(), false);
+    }
   } else if (state.mode === "demo") {
     state.demoTime = 0;
     state.paused = false;
     state.particles = [];
     els.playPauseBtn.textContent = "Pause";
     startIntroOnCurrentSource();
+    if (!state.inIntro) {
+      renderCurrentSourceFrame();
+      captureFrameToMp4Exporter(performance.now(), false);
+    }
     const clipMs = (5.0 / getPlaybackSpeed() + (parseFloat(els.introInput.value) || 0)) * 1000;
     exp.autoStopTimer = setTimeout(() => {
       finishMp4Export();
     }, clipMs);
+  } else if (state.mode === "webcam") {
+    renderCurrentSourceFrame();
+    captureFrameToMp4Exporter(performance.now(), false);
   }
 
   els.exportBtn.textContent = "Stop & Save";
