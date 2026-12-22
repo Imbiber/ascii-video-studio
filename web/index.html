@@ -52,6 +52,11 @@
             </label>
 
             <label class="field">
+              <span>Playback Speed (<strong id="speedVal">1.0x</strong>)</span>
+              <input id="speedInput" type="range" min="0.25" max="4" step="0.25" value="1" />
+            </label>
+
+            <label class="field">
               <span>Theme</span>
               <select id="themeInput">
                 <option value="green" selected>Phosphor Green</option>
@@ -101,10 +106,15 @@
           <input id="seekBar" type="range" min="0" max="100" step="0.05" value="0" disabled />
           <span class="timecode" id="timeCounter">0:00 / 0:00</span>
           <select id="speedSelect" disabled>
+            <option value="0.25">0.25x</option>
             <option value="0.5">0.5x</option>
+            <option value="0.75">0.75x</option>
             <option value="1" selected>1.0x</option>
+            <option value="1.25">1.25x</option>
             <option value="1.5">1.5x</option>
             <option value="2">2.0x</option>
+            <option value="3">3.0x</option>
+            <option value="4">4.0x</option>
           </select>
           <button id="exportBtn" class="btn btn-primary" type="button" disabled>Export WebM</button>
         </div>

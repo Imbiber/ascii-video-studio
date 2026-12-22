@@ -188,6 +188,7 @@ def play_pygame(
     font_size: int = 14,
     intro_seconds: float = 2.0,
     initial_theme_index: int = 0,
+    initial_speed: float = 1.0,
     loop: bool = True,
     show_hud: bool = True,
     title: str = "ASCII Video Player",
@@ -234,7 +235,7 @@ def play_pygame(
 
         frame_idx = 0
         frame_accum = 0.0
-        speed = 1.0
+        speed = max(0.25, min(4.0, initial_speed))
         paused = False
         hud_visible = show_hud
         running = True
@@ -334,9 +335,11 @@ def play_terminal(
     video: AsciiVideo,
     color: bool = False,
     loop: bool = False,
+    speed: float = 1.0,
 ) -> None:
     """Render precomputed ASCII frames directly in the terminal."""
-    delay = 1.0 / max(video.fps, 1.0)
+    clamped_speed = max(0.25, min(4.0, speed))
+    delay = 1.0 / max(video.fps * clamped_speed, 1.0)
     sys.stdout.write("\033[2J\033[?25l")
     sys.stdout.flush()
     try:
@@ -468,6 +471,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--terminal", action="store_true", help="Render directly in terminal instead of Pygame")
     parser.add_argument("--no-loop", action="store_true", help="Stop at the end instead of looping")
     parser.add_argument("--no-hud", action="store_true", help="Hide bottom status bar")
+    parser.add_argument("--speed", type=float, default=1.0, help="Initial playback speed multiplier (0.25-4.0)")
     parser.add_argument("--max-frames", type=int, default=None, help="Optional limit on loaded frames")
     return parser.parse_args(argv)
 
@@ -503,13 +507,14 @@ def main(argv: Optional[list[str]] = None) -> None:
     print(f"Loaded {len(video.frames)} frames ({video.cols}x{video.rows} @ {video.fps:.1f} fps).")
 
     if args.terminal:
-        play_terminal(video, color=args.color, loop=not args.no_loop)
+        play_terminal(video, color=args.color, loop=not args.no_loop, speed=args.speed)
     else:
         play_pygame(
             video,
             font_size=args.font_size,
             intro_seconds=max(0.0, args.intro),
             initial_theme_index=theme_idx,
+            initial_speed=args.speed,
             loop=not args.no_loop,
             show_hud=not args.no_hud,
         )

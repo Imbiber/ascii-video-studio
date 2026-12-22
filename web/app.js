@@ -21,6 +21,8 @@ const els = {
   fpsVal: document.getElementById("fpsVal"),
   introInput: document.getElementById("introInput"),
   introVal: document.getElementById("introVal"),
+  speedInput: document.getElementById("speedInput"),
+  speedVal: document.getElementById("speedVal"),
   themeInput: document.getElementById("themeInput"),
   denseInput: document.getElementById("denseInput"),
   invertInput: document.getElementById("invertInput"),
@@ -315,13 +317,31 @@ function setControlsEnabled({ playback, seekable }) {
   els.speedSelect.disabled = !seekable;
 }
 
+function getPlaybackSpeed() {
+  return Math.max(0.25, Math.min(4.0, parseFloat(els.speedInput.value) || 1.0));
+}
+
+function applyPlaybackSpeed(rawSpeed) {
+  const speed = Math.max(0.25, Math.min(4.0, parseFloat(rawSpeed) || 1.0));
+  els.speedInput.value = String(speed);
+  els.speedVal.textContent = speed % 1 === 0 ? `${speed.toFixed(1)}x` : `${speed}x`;
+  if (els.speedSelect.querySelector(`option[value="${speed}"]`)) {
+    els.speedSelect.value = String(speed);
+  }
+  els.video.playbackRate = speed;
+  return speed;
+}
+
 function startIntroOnCurrentSource() {
   state.introSeconds = parseFloat(els.introInput.value) || 0;
   state.introElapsed = 0;
   state.inIntro = state.introSeconds > 0 && state.mode !== "webcam";
 
   if (!state.inIntro) {
-    if (state.mode === "video") els.video.play().catch(() => {});
+    if (state.mode === "video") {
+      els.video.playbackRate = getPlaybackSpeed();
+      els.video.play().catch(() => {});
+    }
     return;
   }
 
@@ -381,13 +401,14 @@ function mainLoop(now) {
       state.inIntro = false;
       state.particles = [];
       if (state.mode === "video" && !state.paused) {
+        els.video.playbackRate = getPlaybackSpeed();
         els.video.play().catch(() => {});
       }
     }
   } else if (!state.paused && now - state.lastRenderTime >= minIntervalMs) {
     state.lastRenderTime = now;
     if (state.mode === "demo") {
-      const speed = parseFloat(els.speedSelect.value) || 1.0;
+      const speed = getPlaybackSpeed();
       state.demoTime = (state.demoTime + dt * speed * 1.2) % 5.0;
       els.seekBar.value = String(state.demoTime);
       els.timeCounter.textContent = `${formatTime(state.demoTime)} / 0:05`;
@@ -419,10 +440,11 @@ function loadLocalVideoFile(file) {
   els.video.src = state.objectUrl;
   els.video.loop = true;
   els.video.muted = els.muteInput.checked;
-  els.video.playbackRate = parseFloat(els.speedSelect.value) || 1.0;
+  els.video.playbackRate = getPlaybackSpeed();
 
   els.video.onloadedmetadata = () => {
     updateGridGeometry(els.video.videoWidth || 640, els.video.videoHeight || 360);
+    els.video.playbackRate = getPlaybackSpeed();
     els.emptyOverlay.classList.add("hidden");
     els.seekBar.max = String(els.video.duration || 1);
     els.seekBar.value = "0";
@@ -608,9 +630,18 @@ els.seekBar.addEventListener("input", () => {
   renderCurrentSourceFrame();
 });
 
+els.speedInput.addEventListener("input", () => {
+  applyPlaybackSpeed(els.speedInput.value);
+});
+
 els.speedSelect.addEventListener("change", () => {
-  const speed = parseFloat(els.speedSelect.value) || 1.0;
-  els.video.playbackRate = speed;
+  applyPlaybackSpeed(els.speedSelect.value);
+});
+
+window.addEventListener("keydown", (e) => {
+  if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
+  if (e.key === "[") applyPlaybackSpeed(getPlaybackSpeed() - 0.25);
+  else if (e.key === "]") applyPlaybackSpeed(getPlaybackSpeed() + 0.25);
 });
 
 els.exportBtn.addEventListener("click", toggleExportWebM);
