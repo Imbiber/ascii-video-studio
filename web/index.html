@@ -2,31 +2,42 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ASCII Video Studio — Open Source</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>ASCII Video Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <div class="grass-banner" aria-hidden="true"></div>
+
   <div class="app-shell">
-    <header class="topbar">
+    <header class="topbar mc-panel">
       <div class="brand">
-        <span class="brand-dot"></span>
-        <h1>ASCII Video Studio</h1>
+        <div class="mc-cube" aria-hidden="true">
+          <span class="mc-cube-grass"></span>
+          <span class="mc-cube-dirt"></span>
+        </div>
+        <div class="brand-text">
+          <h1>ASCII Video Studio</h1>
+          <span class="brand-sub">OVERWORLD EDITION // PIXEL &amp; CHAR ENGINE</span>
+        </div>
       </div>
       <div class="topbar-actions">
-        <button id="webcamBtn" class="btn btn-secondary" type="button">Live Webcam</button>
-        <button id="demoBtn" class="btn btn-secondary" type="button">Try Built-in Demo</button>
+        <button id="webcamBtn" class="btn btn-diamond" type="button">Live Webcam</button>
+        <button id="demoBtn" class="btn btn-gold" type="button">Play Demo</button>
       </div>
     </header>
 
     <main class="workspace">
       <aside class="panel controls-panel">
-        <section class="card">
-          <h2>1. Load Video (Local &amp; Private)</h2>
+        <section class="card mc-panel">
+          <h2>1. Crafting Input</h2>
           <label class="dropzone" id="dropzone" for="fileInput">
             <input id="fileInput" type="file" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v" hidden />
-            <div class="dropzone-title">Drop any video or click to browse</div>
-            <div class="dropzone-sub" id="fileInfo">Runs locally in your browser — 100 MB+ &amp; 1 GB+ files start instantly with zero upload</div>
+            <div class="dropzone-title">[+] Drop Video Block or Browse</div>
+            <div class="dropzone-sub" id="fileInfo">Runs locally on your machine — drop any .mp4, .mov, or .webm</div>
           </label>
 
           <div class="option-grid">
@@ -36,32 +47,37 @@
             </label>
 
             <label class="field">
-              <span>Target FPS (<strong id="fpsVal">30</strong>)</span>
-              <select id="fpsInput">
-                <option value="15">15 fps</option>
-                <option value="24">24 fps</option>
-                <option value="30" selected>30 fps</option>
-                <option value="60">60 fps</option>
-              </select>
-            </label>
-
-            <label class="field">
               <span>Scatter Intro (<strong id="introVal">2.0s</strong>)</span>
               <input id="introInput" type="range" min="0" max="4" step="0.5" value="2.0" />
             </label>
 
-            <label class="field">
-              <span>Playback Speed (<strong id="speedVal">1.0x</strong>)</span>
+            <label class="field field-full">
+              <span>Speed (<strong id="speedVal">1.0x</strong>)</span>
               <input id="speedInput" type="range" min="0.25" max="4" step="0.25" value="1" />
             </label>
 
             <div class="field field-full">
-              <span>Color Theme</span>
+              <span>Target FPS (<strong id="fpsVal">30</strong>)</span>
+              <div class="fps-pills" id="fpsPills" role="group" aria-label="Target FPS">
+                <button class="fps-pill" type="button" data-fps="15">15 fps</button>
+                <button class="fps-pill" type="button" data-fps="24">24 fps</button>
+                <button class="fps-pill active" type="button" data-fps="30">30 fps</button>
+                <button class="fps-pill" type="button" data-fps="60">60 fps</button>
+              </div>
+            </div>
+
+            <div class="field field-full">
+              <span>Biome Color Theme</span>
               <div class="theme-pills" id="themePills" role="group" aria-label="Color theme">
                 <button class="theme-pill active" type="button" data-theme="color">Original RGB</button>
-                <button class="theme-pill" type="button" data-theme="green">Green</button>
-                <button class="theme-pill" type="button" data-theme="amber">Amber</button>
-                <button class="theme-pill" type="button" data-theme="white">White</button>
+                <button class="theme-pill" type="button" data-theme="green">Creeper</button>
+                <button class="theme-pill" type="button" data-theme="amber">Torch</button>
+                <button class="theme-pill" type="button" data-theme="white">Quartz</button>
+                <button class="theme-pill" type="button" data-theme="nether">Nether</button>
+                <button class="theme-pill" type="button" data-theme="lava">Lava</button>
+                <button class="theme-pill" type="button" data-theme="diamond">Diamond</button>
+                <button class="theme-pill" type="button" data-theme="cyberpunk">Cyber</button>
+                <button class="theme-pill" type="button" data-theme="rainbow">Rainbow</button>
               </div>
             </div>
           </div>
@@ -77,31 +93,35 @@
             </label>
             <label class="checkbox-label">
               <input id="muteInput" type="checkbox" />
-              <span>Mute video audio</span>
+              <span>Mute audio</span>
             </label>
           </div>
         </section>
 
-        <section class="card status-card">
-          <h2>2. Engine Status</h2>
+        <section class="card mc-panel status-card">
+          <h2>2. Command Block</h2>
           <p class="status-note" id="statusNote">
-            Drop a video file, try the built-in demo, or start your webcam. Nothing is uploaded to any server.
+            Drop a video file, try the built-in demo, or start your webcam.
           </p>
         </section>
       </aside>
 
-      <section class="panel stage-panel">
+      <section class="panel mc-panel stage-panel">
         <div class="canvas-wrap" id="canvasWrap">
           <canvas id="asciiCanvas" width="960" height="540"></canvas>
           <div class="empty-overlay" id="emptyOverlay">
+            <div class="creeper-face" aria-hidden="true">
+              <span></span><span></span>
+              <span class="mouth"></span>
+            </div>
             <div class="empty-glyph">.:-=+*#%@</div>
-            <p>Drop a video of any size — it stays on your device and renders at 30–60 FPS.</p>
+            <p>Drop a video to spawn ASCII blocks with scatter-to-frame intro.</p>
           </div>
         </div>
 
-        <div class="player-bar">
+        <div class="player-bar hotbar">
           <button id="playPauseBtn" class="btn btn-secondary" type="button" disabled>Pause</button>
-          <button id="replayBtn" class="btn btn-secondary" type="button" disabled>Replay Intro</button>
+          <button id="replayBtn" class="btn btn-secondary" type="button" disabled>Replay</button>
           <input id="seekBar" type="range" min="0" max="100" step="0.05" value="0" disabled />
           <span class="timecode" id="timeCounter">0:00 / 0:00</span>
           <div class="speed-pills" id="speedPills" role="group" aria-label="Playback speed">
@@ -112,13 +132,13 @@
             <button class="speed-pill" type="button" data-speed="2" disabled>2x</button>
             <button class="speed-pill" type="button" data-speed="4" disabled>4x</button>
           </div>
-          <button id="exportBtn" class="btn btn-primary" type="button" disabled>Export WebM</button>
+          <button id="exportBtn" class="btn btn-primary" type="button" disabled>Export Video</button>
         </div>
       </section>
     </main>
   </div>
 
-  <video id="hiddenVideo" playsinline crossorigin="anonymous" hidden></video>
+  <video id="hiddenVideo" playsinline webkit-playsinline crossorigin="anonymous" hidden></video>
   <script type="module" src="app.js"></script>
 </body>
 </html>

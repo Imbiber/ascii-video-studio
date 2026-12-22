@@ -3,11 +3,64 @@ const DENSE_RAMP =
   " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
 
 const THEME_COLORS = {
+  color: null,
   green: "#55ff7d",
   amber: "#ffb848",
   white: "#ebf0f5",
-  color: null,
+  nether: null,
+  lava: null,
+  diamond: null,
+  cyberpunk: null,
+  rainbow: null,
 };
+
+const GRADIENT_STOPS = {
+  nether: [
+    [46, 16, 101],
+    [147, 51, 234],
+    [232, 121, 249],
+    [253, 224, 255],
+  ],
+  lava: [
+    [69, 10, 10],
+    [220, 38, 38],
+    [249, 115, 22],
+    [254, 240, 138],
+  ],
+  diamond: [
+    [8, 47, 73],
+    [2, 132, 199],
+    [34, 211, 238],
+    [224, 242, 254],
+  ],
+  cyberpunk: [
+    [112, 26, 117],
+    [236, 72, 153],
+    [56, 189, 248],
+    [224, 247, 255],
+  ],
+};
+
+function buildPaletteLUT(stops) {
+  const lut = new Array(256);
+  const segCount = stops.length - 1;
+  for (let i = 0; i < 256; i++) {
+    const t = (i / 255) * segCount;
+    const idx = Math.min(segCount - 1, Math.floor(t));
+    const frac = t - idx;
+    const a = stops[idx];
+    const b = stops[idx + 1];
+    const r = Math.round(a[0] + (b[0] - a[0]) * frac);
+    const g = Math.round(a[1] + (b[1] - a[1]) * frac);
+    const bl = Math.round(a[2] + (b[2] - a[2]) * frac);
+    lut[i] = `rgb(${r},${g},${bl})`;
+  }
+  return lut;
+}
+
+const GRADIENT_LUTS = Object.fromEntries(
+  Object.entries(GRADIENT_STOPS).map(([name, stops]) => [name, buildPaletteLUT(stops)])
+);
 
 const els = {
   webcamBtn: document.getElementById("webcamBtn"),
@@ -17,7 +70,7 @@ const els = {
   fileInfo: document.getElementById("fileInfo"),
   colsInput: document.getElementById("colsInput"),
   colsVal: document.getElementById("colsVal"),
-  fpsInput: document.getElementById("fpsInput"),
+  fpsPills: Array.from(document.querySelectorAll("#fpsPills .fps-pill")),
   fpsVal: document.getElementById("fpsVal"),
   introInput: document.getElementById("introInput"),
   introVal: document.getElementById("introVal"),
@@ -65,6 +118,7 @@ const state = {
   contrastLow: 16,
   contrastHigh: 240,
   theme: "color",
+  targetFps: 30,
   demoTime: 0,
   lastRenderTime: 0,
   lastLoopTick: 0,
@@ -203,33 +257,53 @@ function sampleSourceToAscii(sourceElement, mirror = false) {
   const ramp = getActiveRamp();
   const rampLast = ramp.length - 1;
   const lines = new Array(rows);
+  const norms = new Float32Array(totalPixels);
 
   for (let r = 0; r < rows; r++) {
     let rowStr = "";
     const rowOffset = r * cols;
     for (let c = 0; c < cols; c++) {
       const norm = Math.max(0, Math.min(1, (lum[rowOffset + c] - low) / span));
+      norms[rowOffset + c] = norm;
       const idx = Math.round(norm * rampLast);
       rowStr += ramp[idx];
     }
     lines[r] = rowStr;
   }
 
-  return { lines, rgba };
+  return { lines, rgba, norms };
+}
+
+function getThemedGlyphColor(theme, snapshot, row, col, offset, timeSec) {
+  const fixedColor = THEME_COLORS[theme];
+  if (fixedColor !== null && fixedColor !== undefined) {
+    return fixedColor;
+  }
+  const norm = snapshot.norms[offset];
+  const lut = GRADIENT_LUTS[theme];
+  if (lut) {
+    return lut[Math.min(255, Math.max(0, Math.round(norm * 255)))];
+  }
+  if (theme === "rainbow") {
+    const hue = Math.round((col * 4 + row * 5 + timeSec * 110) % 360);
+    const light = Math.round(35 + norm * 45);
+    return `hsl(${hue},95%,${light}%)`;
+  }
+  const p = offset * 4;
+  return `rgb(${snapshot.rgba[p]},${snapshot.rgba[p + 1]},${snapshot.rgba[p + 2]})`;
 }
 
 function renderAsciiSnapshot(snapshot) {
-  const { lines, rgba } = snapshot;
+  const { lines } = snapshot;
   ctx.fillStyle = "#06080b";
   ctx.fillRect(0, 0, els.canvas.width, els.canvas.height);
 
-  const fixedColor = THEME_COLORS[state.theme];
-  if (fixedColor !== null) {
+  const theme = state.theme;
+  const fixedColor = THEME_COLORS[theme];
+  const useFixedColor = fixedColor !== null && fixedColor !== undefined;
+  const timeSec = performance.now() / 1000;
+  if (useFixedColor) {
     ctx.fillStyle = fixedColor;
-    for (let r = 0; r < lines.length; r++) {
-      ctx.fillText(lines[r], state.marginX, state.marginY + r * state.cellH);
-    }
-    return;
   }
 
   for (let r = 0; r < lines.length; r++) {
@@ -239,18 +313,20 @@ function renderAsciiSnapshot(snapshot) {
     for (let c = 0; c < line.length; c++) {
       const ch = line[c];
       if (ch === " ") continue;
-      const p = (rowOffset + c) * 4;
-      ctx.fillStyle = `rgb(${rgba[p]},${rgba[p + 1]},${rgba[p + 2]})`;
+      if (!useFixedColor) {
+        ctx.fillStyle = getThemedGlyphColor(theme, snapshot, r, c, rowOffset + c, timeSec);
+      }
       ctx.fillText(ch, state.marginX + c * state.cellW, y);
     }
   }
 }
 
 function buildParticlesFromSnapshot(snapshot) {
-  const { lines, rgba } = snapshot;
+  const { lines } = snapshot;
   const particles = [];
   const maxX = Math.max(1, els.canvas.width - state.cellW);
   const maxY = Math.max(1, els.canvas.height - state.cellH);
+  const timeSec = performance.now() / 1000;
 
   for (let r = 0; r < lines.length; r++) {
     const line = lines[r];
@@ -259,14 +335,13 @@ function buildParticlesFromSnapshot(snapshot) {
     for (let c = 0; c < line.length; c++) {
       const ch = line[c];
       if (ch === " ") continue;
-      const p = (rowOffset + c) * 4;
       particles.push({
         ch,
         sx: Math.random() * maxX,
         sy: Math.random() * maxY,
         tx: state.marginX + c * state.cellW,
         ty,
-        rgb: `rgb(${rgba[p]},${rgba[p + 1]},${rgba[p + 2]})`,
+        rgb: getThemedGlyphColor(state.theme, snapshot, r, c, rowOffset + c, timeSec),
       });
     }
   }
@@ -336,6 +411,24 @@ function applyPlaybackSpeed(rawSpeed) {
   return speed;
 }
 
+async function playVideoSafely() {
+  els.video.playbackRate = getPlaybackSpeed();
+  try {
+    await els.video.play();
+  } catch {
+    if (!els.video.muted) {
+      els.video.muted = true;
+      els.muteInput.checked = true;
+      try {
+        await els.video.play();
+        setStatus("Playing muted (mobile browser blocked unmuted autoplay — toggle Mute audio for sound).");
+      } catch {
+        // Ignore if user interaction is still needed
+      }
+    }
+  }
+}
+
 function startIntroOnCurrentSource() {
   state.introSeconds = parseFloat(els.introInput.value) || 0;
   state.introElapsed = 0;
@@ -343,8 +436,7 @@ function startIntroOnCurrentSource() {
 
   if (!state.inIntro) {
     if (state.mode === "video") {
-      els.video.playbackRate = getPlaybackSpeed();
-      els.video.play().catch(() => {});
+      playVideoSafely();
     }
     return;
   }
@@ -387,7 +479,7 @@ function mainLoop(now) {
   const dt = Math.min(0.1, (now - state.lastLoopTick) / 1000);
   state.lastLoopTick = now;
 
-  const targetFps = parseInt(els.fpsInput.value, 10) || 30;
+  const targetFps = state.targetFps || 30;
   const minIntervalMs = 1000 / targetFps;
 
   if (state.inIntro) {
@@ -405,8 +497,7 @@ function mainLoop(now) {
       state.inIntro = false;
       state.particles = [];
       if (state.mode === "video" && !state.paused) {
-        els.video.playbackRate = getPlaybackSpeed();
-        els.video.play().catch(() => {});
+        playVideoSafely();
       }
     }
   } else if (!state.paused && now - state.lastRenderTime >= minIntervalMs) {
@@ -502,7 +593,10 @@ async function startWebcamMode() {
   stopCurrentSource();
 
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user" },
+      audio: false,
+    });
     state.webcamStream = stream;
     state.mode = "webcam";
     state.paused = false;
@@ -528,19 +622,37 @@ async function startWebcamMode() {
   }
 }
 
+function pickSupportedRecorderOptions() {
+  if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+    return { mimeType: "", ext: "webm" };
+  }
+  const candidates = [
+    { mimeType: "video/webm;codecs=vp9", ext: "webm" },
+    { mimeType: "video/webm", ext: "webm" },
+    { mimeType: "video/mp4", ext: "mp4" },
+  ];
+  for (const item of candidates) {
+    if (MediaRecorder.isTypeSupported(item.mimeType)) return item;
+  }
+  return { mimeType: "", ext: "webm" };
+}
+
 function toggleExportWebM() {
   if (state.recorder && state.recorder.state === "recording") {
     state.recorder.stop();
     return;
   }
-  if (typeof MediaRecorder === "undefined") {
-    setStatus("WebM export is not supported in this browser.", true);
+  if (typeof MediaRecorder === "undefined" || typeof els.canvas.captureStream !== "function") {
+    setStatus("Video export is not supported in this mobile browser — use screen recording instead.", true);
     return;
   }
 
-  const fps = parseInt(els.fpsInput.value, 10) || 30;
+  const fps = state.targetFps || 30;
   const stream = els.canvas.captureStream(fps);
-  const recorder = new MediaRecorder(stream, { mimeType: "video/webm" });
+  const chosen = pickSupportedRecorderOptions();
+  const recorder = chosen.mimeType
+    ? new MediaRecorder(stream, { mimeType: chosen.mimeType })
+    : new MediaRecorder(stream);
   const chunks = [];
   state.recorder = recorder;
 
@@ -548,20 +660,21 @@ function toggleExportWebM() {
     if (e.data.size > 0) chunks.push(e.data);
   };
   recorder.onstop = () => {
-    const blob = new Blob(chunks, { type: "video/webm" });
+    const blobType = chosen.mimeType || "video/webm";
+    const blob = new Blob(chunks, { type: blobType });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "ascii-render.webm";
+    a.download = `ascii-render.${chosen.ext}`;
     a.click();
     URL.revokeObjectURL(url);
-    els.exportBtn.textContent = "Export WebM";
-    setStatus("Saved ascii-render.webm.");
+    els.exportBtn.textContent = "Export Video";
+    setStatus(`Saved ascii-render.${chosen.ext}.`);
   };
 
   recorder.start();
   els.exportBtn.textContent = "Stop & Save";
-  setStatus("Recording ASCII canvas... click 'Stop & Save' when done.");
+  setStatus("Recording ASCII canvas... tap 'Stop & Save' when done.");
 }
 
 els.colsInput.addEventListener("input", () => {
@@ -575,9 +688,16 @@ els.colsInput.addEventListener("input", () => {
   }
 });
 
-els.fpsInput.addEventListener("change", () => {
-  els.fpsVal.textContent = els.fpsInput.value;
-});
+for (const pill of els.fpsPills) {
+  pill.addEventListener("click", () => {
+    const nextFps = parseInt(pill.dataset.fps, 10) || 30;
+    state.targetFps = nextFps;
+    els.fpsVal.textContent = String(nextFps);
+    for (const p of els.fpsPills) {
+      p.classList.toggle("active", p === pill);
+    }
+  });
+}
 
 els.introInput.addEventListener("input", () => {
   els.introVal.textContent = `${parseFloat(els.introInput.value).toFixed(1)}s`;
@@ -665,3 +785,8 @@ window.addEventListener("keydown", (e) => {
 });
 
 els.exportBtn.addEventListener("click", toggleExportWebM);
+
+if (window.innerWidth <= 640) {
+  els.colsInput.value = "70";
+  els.colsVal.textContent = "70";
+}
