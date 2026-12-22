@@ -105,17 +105,14 @@
           <button id="replayBtn" class="btn btn-secondary" type="button" disabled>Replay Intro</button>
           <input id="seekBar" type="range" min="0" max="100" step="0.05" value="0" disabled />
           <span class="timecode" id="timeCounter">0:00 / 0:00</span>
-          <select id="speedSelect" disabled>
-            <option value="0.25">0.25x</option>
-            <option value="0.5">0.5x</option>
-            <option value="0.75">0.75x</option>
-            <option value="1" selected>1.0x</option>
-            <option value="1.25">1.25x</option>
-            <option value="1.5">1.5x</option>
-            <option value="2">2.0x</option>
-            <option value="3">3.0x</option>
-            <option value="4">4.0x</option>
-          </select>
+          <div class="speed-pills" id="speedPills" role="group" aria-label="Playback speed">
+            <button class="speed-pill" type="button" data-speed="0.25" disabled>0.25x</button>
+            <button class="speed-pill" type="button" data-speed="0.5" disabled>0.5x</button>
+            <button class="speed-pill active" type="button" data-speed="1" disabled>1x</button>
+            <button class="speed-pill" type="button" data-speed="1.5" disabled>1.5x</button>
+            <button class="speed-pill" type="button" data-speed="2" disabled>2x</button>
+            <button class="speed-pill" type="button" data-speed="4" disabled>4x</button>
+          </div>
           <button id="exportBtn" class="btn btn-primary" type="button" disabled>Export WebM</button>
         </div>
       </section>

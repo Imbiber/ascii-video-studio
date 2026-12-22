@@ -34,7 +34,7 @@ const els = {
   replayBtn: document.getElementById("replayBtn"),
   seekBar: document.getElementById("seekBar"),
   timeCounter: document.getElementById("timeCounter"),
-  speedSelect: document.getElementById("speedSelect"),
+  speedPills: Array.from(document.querySelectorAll("#speedPills .speed-pill")),
   exportBtn: document.getElementById("exportBtn"),
   video: document.getElementById("hiddenVideo"),
 };
@@ -314,7 +314,9 @@ function setControlsEnabled({ playback, seekable }) {
   els.replayBtn.disabled = !playback;
   els.exportBtn.disabled = !playback;
   els.seekBar.disabled = !seekable;
-  els.speedSelect.disabled = !seekable;
+  for (const pill of els.speedPills) {
+    pill.disabled = !seekable;
+  }
 }
 
 function getPlaybackSpeed() {
@@ -325,8 +327,9 @@ function applyPlaybackSpeed(rawSpeed) {
   const speed = Math.max(0.25, Math.min(4.0, parseFloat(rawSpeed) || 1.0));
   els.speedInput.value = String(speed);
   els.speedVal.textContent = speed % 1 === 0 ? `${speed.toFixed(1)}x` : `${speed}x`;
-  if (els.speedSelect.querySelector(`option[value="${speed}"]`)) {
-    els.speedSelect.value = String(speed);
+  for (const pill of els.speedPills) {
+    const pillVal = parseFloat(pill.dataset.speed);
+    pill.classList.toggle("active", Math.abs(pillVal - speed) < 1e-6);
   }
   els.video.playbackRate = speed;
   return speed;
@@ -634,9 +637,11 @@ els.speedInput.addEventListener("input", () => {
   applyPlaybackSpeed(els.speedInput.value);
 });
 
-els.speedSelect.addEventListener("change", () => {
-  applyPlaybackSpeed(els.speedSelect.value);
-});
+for (const pill of els.speedPills) {
+  pill.addEventListener("click", () => {
+    applyPlaybackSpeed(pill.dataset.speed);
+  });
+}
 
 window.addEventListener("keydown", (e) => {
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;

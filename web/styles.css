@@ -157,8 +157,7 @@ body {
 }
 
 .field input[type="range"],
-.field select,
-#speedSelect {
+.field select {
   width: 100%;
   accent-color: var(--green);
 }
@@ -337,8 +336,42 @@ select {
   accent-color: var(--green);
 }
 
-#speedSelect {
-  width: auto;
+.speed-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  background: #0a0d12;
+  border: 1px solid var(--panel-border);
+  border-radius: 999px;
+}
+
+.speed-pill {
+  border: none;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  font-weight: 600;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.speed-pill:hover:not(:disabled) {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.speed-pill.active {
+  background: var(--green);
+  color: #06130a;
+}
+
+.speed-pill:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 
 .timecode {
