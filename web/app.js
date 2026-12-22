@@ -664,17 +664,61 @@ async function seekVideoToStart() {
   });
 }
 
+async function probeH264Encode(config) {
+  let gotChunk = false;
+  let gotDecoderConfig = false;
+  let failed = false;
+  let testEnc = null;
+  let testFrame = null;
+
+  try {
+    testEnc = new VideoEncoder({
+      output: (_chunk, meta) => {
+        gotChunk = true;
+        if (meta?.decoderConfig?.description) {
+          gotDecoderConfig = true;
+        }
+      },
+      error: () => {
+        failed = true;
+      },
+    });
+    testEnc.configure(config);
+    testFrame = new VideoFrame(els.canvas, { timestamp: 0 });
+    testEnc.encode(testFrame, { keyFrame: true });
+    await testEnc.flush();
+    return !failed && gotChunk && gotDecoderConfig;
+  } catch {
+    return false;
+  } finally {
+    if (testFrame) {
+      try {
+        testFrame.close();
+      } catch {
+        // ignore
+      }
+    }
+    if (testEnc && testEnc.state !== "closed") {
+      try {
+        testEnc.close();
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
 async function findSupportedH264Config(width, height, fps) {
   if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") {
     return null;
   }
   const codecs = [
-    "avc1.42E01E",
-    "avc1.4d002a",
-    "avc1.42001f",
-    "avc1.64002a",
     "avc1.4d0033",
     "avc1.640033",
+    "avc1.4d002a",
+    "avc1.64002a",
+    "avc1.42E01E",
+    "avc1.42001f",
   ];
   const hwModes = ["no-preference", "prefer-software"];
   for (const hardwareAcceleration of hwModes) {
@@ -690,7 +734,9 @@ async function findSupportedH264Config(width, height, fps) {
       };
       try {
         const support = await VideoEncoder.isConfigSupported(config);
-        if (support.supported) return config;
+        if (support.supported && (await probeH264Encode(config))) {
+          return config;
+        }
       } catch {
         // Try next H.264 profile
       }
