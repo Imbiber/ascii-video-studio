@@ -63,6 +63,8 @@ const GRADIENT_LUTS = Object.fromEntries(
 );
 
 const els = {
+  visitCounter: document.getElementById("visitCounter"),
+  visitCount: document.getElementById("visitCount"),
   webcamBtn: document.getElementById("webcamBtn"),
   demoBtn: document.getElementById("demoBtn"),
   dropzone: document.getElementById("dropzone"),
@@ -904,3 +906,42 @@ window.addEventListener("resize", () => {
     }
   }, 150);
 });
+
+(async function trackVisitorCount() {
+  if (!els.visitCounter || !els.visitCount) return;
+  const host = window.location.hostname;
+  const isLocal = !host || host === "localhost" || host === "127.0.0.1";
+  const storageKey = "ascii_studio_visited";
+  let alreadyCounted = false;
+  try {
+    alreadyCounted = sessionStorage.getItem(storageKey) === "1";
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+
+  const action = isLocal || alreadyCounted ? "get" : "hit";
+  const url = `https://abacus.jasoncameron.dev/${action}/imbiber.github.io/ascii-video-studio`;
+  try {
+    const res = await fetch(url);
+    if (res.status === 404 && action === "get") {
+      els.visitCount.textContent = "0";
+      els.visitCounter.hidden = false;
+      return;
+    }
+    if (!res.ok) return;
+    const data = await res.json();
+    if (typeof data?.value === "number") {
+      els.visitCount.textContent = data.value.toLocaleString();
+      els.visitCounter.hidden = false;
+      if (action === "hit") {
+        try {
+          sessionStorage.setItem(storageKey, "1");
+        } catch {
+          // ignore
+        }
+      }
+    }
+  } catch {
+    // Silently keep counter hidden if offline or blocked
+  }
+})();

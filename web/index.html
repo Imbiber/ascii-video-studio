@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=11" />
+  <link rel="stylesheet" href="styles.css?v=12" />
 </head>
 <body>
   <div class="grass-banner" aria-hidden="true"></div>
@@ -25,6 +25,7 @@
         </div>
       </div>
       <div class="topbar-actions">
+        <div class="visit-counter" id="visitCounter" hidden>Visits: <strong id="visitCount">--</strong></div>
         <button id="webcamBtn" class="btn btn-diamond" type="button">Live Webcam</button>
         <button id="demoBtn" class="btn btn-gold" type="button">Play Demo</button>
       </div>
@@ -150,6 +151,6 @@
   </div>
 
   <video id="hiddenVideo" class="hidden-video" playsinline webkit-playsinline crossorigin="anonymous"></video>
-  <script type="module" src="app.js?v=11"></script>
+  <script type="module" src="app.js?v=12"></script>
 </body>
 </html>

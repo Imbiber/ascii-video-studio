@@ -129,8 +129,31 @@ body {
 
 .topbar-actions {
   display: flex;
+  align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.visit-counter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--slot-bg);
+  border: 3px solid var(--slot-border);
+  box-shadow:
+    inset 2px 2px 0 #0b0c10,
+    inset -2px -2px 0 #3a404f;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.visit-counter[hidden] {
+  display: none;
+}
+
+.visit-counter strong {
+  color: var(--green-hi);
 }
 
 .workspace {
@@ -682,6 +705,11 @@ select {
 
   .topbar-actions {
     width: 100%;
+  }
+
+  .visit-counter {
+    width: 100%;
+    justify-content: center;
   }
 
   .topbar-actions .btn {
