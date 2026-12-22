@@ -1,8 +1,8 @@
 # ASCII Video Studio (100% Open Source — MIT)
 
-Render any video or live webcam feed into animated ASCII art with the **scatter-to-frame intro**, CRT & RGB color themes, and `.webm` recording.
+Render any video or live webcam feed into animated ASCII art with the **scatter-to-frame intro**, CRT & RGB color themes, and playback speed controls.
 
-- **Web Studio (`web/`):** Runs **100% locally in your browser** via HTML5 `<video>` + `<canvas>` — **$0 hosting cost**, zero upload wait even on 100 MB–1 GB+ videos, real synced audio, live webcam mirror, and `.webm` export.
+- **Web Studio (`web/`):** Runs **100% locally in your browser** via HTML5 `<video>` + `<canvas>` — **$0 hosting cost**, zero upload wait even on 100 MB–1 GB+ videos, real synced audio, and live webcam mirror.
 - **Desktop Player (`ascii_player.py`):** Python + OpenCV + Pygame desktop window and terminal ANSI player.
 - **Optional API Server (`server.py`):** FastAPI chunked-upload backend if you ever want server-side OpenCV processing.
 
