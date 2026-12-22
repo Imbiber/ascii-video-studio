@@ -120,6 +120,8 @@ const state = {
   particles: [],
   contrastLow: 16,
   contrastHigh: 240,
+  contrastInitialized: false,
+  introSeekProbeDone: false,
   theme: "color",
   targetFps: 30,
   rotation: 0,
@@ -345,8 +347,14 @@ function sampleSourceToAscii(sourceElement, mirror = false) {
   const frameHigh = percentileFromHistogram(hist, totalPixels, 0.97);
 
   // Smooth percentile contrast bounds to prevent flicker while avoiding outlier washout
-  state.contrastLow = state.contrastLow * 0.8 + frameLow * 0.2;
-  state.contrastHigh = state.contrastHigh * 0.8 + frameHigh * 0.2;
+  if (!state.contrastInitialized) {
+    state.contrastLow = frameLow;
+    state.contrastHigh = frameHigh;
+    state.contrastInitialized = true;
+  } else {
+    state.contrastLow = state.contrastLow * 0.8 + frameLow * 0.2;
+    state.contrastHigh = state.contrastHigh * 0.8 + frameHigh * 0.2;
+  }
   let low = state.contrastLow;
   let high = state.contrastHigh;
   if (high - low < 24) {
@@ -546,7 +554,9 @@ function startIntroOnCurrentSource() {
 
   if (state.mode === "video") {
     els.video.pause();
-    renderCurrentSourceFrame();
+    if (els.video.readyState >= 2) {
+      renderCurrentSourceFrame();
+    }
   } else if (state.mode === "demo") {
     drawProceduralDemo(state.demoTime);
     const snap = sampleSourceToAscii(demoCanvas, false);
@@ -586,21 +596,32 @@ function mainLoop(now) {
   const minIntervalMs = 1000 / targetFps;
 
   if (state.inIntro) {
-    if (!state.paused) {
-      state.introElapsed += dt;
-    }
-    const progress = state.introSeconds > 0 ? state.introElapsed / state.introSeconds : 1;
     if (state.particles.length === 0) {
       renderCurrentSourceFrame();
+      if (
+        state.particles.length === 0 &&
+        state.mode === "video" &&
+        !state.introSeekProbeDone &&
+        els.video.readyState >= 2 &&
+        Number.isFinite(els.video.duration) &&
+        els.video.duration > 0.4
+      ) {
+        state.introSeekProbeDone = true;
+        els.video.currentTime = Math.min(0.25, els.video.duration * 0.1);
+      }
     }
     if (state.particles.length > 0) {
+      if (!state.paused) {
+        state.introElapsed += dt;
+      }
+      const progress = state.introSeconds > 0 ? state.introElapsed / state.introSeconds : 1;
       renderScatterStep(progress);
-    }
-    if (progress >= 1) {
-      state.inIntro = false;
-      state.particles = [];
-      if (state.mode === "video" && !state.paused) {
-        playVideoSafely();
+      if (progress >= 1) {
+        state.inIntro = false;
+        state.particles = [];
+        if (state.mode === "video" && !state.paused) {
+          playVideoSafely();
+        }
       }
     }
   } else if (!state.paused && now - state.lastRenderTime >= minIntervalMs) {
@@ -630,6 +651,8 @@ function loadLocalVideoFile(file) {
   state.particles = [];
   state.contrastLow = 16;
   state.contrastHigh = 240;
+  state.contrastInitialized = false;
+  state.introSeekProbeDone = false;
 
   els.fileInfo.textContent = `${file.name} (${formatBytes(file.size)})`;
   setStatus(`Opening ${file.name} (${formatBytes(file.size)}) locally — no upload required...`);
@@ -639,6 +662,7 @@ function loadLocalVideoFile(file) {
   els.video.loop = true;
   els.video.muted = els.muteInput.checked;
   els.video.playbackRate = getPlaybackSpeed();
+  els.video.load();
 
   els.video.onloadedmetadata = () => {
     updateGridGeometry(els.video.videoWidth || 640, els.video.videoHeight || 360);
@@ -651,6 +675,7 @@ function loadLocalVideoFile(file) {
   };
 
   els.video.onloadeddata = () => {
+    els.video.onloadeddata = null;
     setStatus(
       `Playing ${file.name} (${state.cols}x${state.rows}) directly from disk (${formatBytes(file.size)}).`
     );
@@ -673,6 +698,8 @@ function startDemoMode() {
   state.particles = [];
   state.contrastLow = 10;
   state.contrastHigh = 245;
+  state.contrastInitialized = false;
+  state.introSeekProbeDone = false;
 
   updateGridGeometry(demoCanvas.width, demoCanvas.height);
   els.emptyOverlay.classList.add("hidden");
@@ -786,15 +813,25 @@ els.playPauseBtn.addEventListener("click", () => {
 });
 
 els.replayBtn.addEventListener("click", () => {
-  if (state.mode === "video") {
-    els.video.currentTime = 0;
-  } else if (state.mode === "demo") {
-    state.demoTime = 0;
-  }
   state.paused = false;
   state.particles = [];
+  state.contrastInitialized = false;
+  state.introSeekProbeDone = false;
   els.playPauseBtn.textContent = "Pause";
-  startIntroOnCurrentSource();
+
+  if (state.mode === "video") {
+    els.video.pause();
+    const beginIntro = () => startIntroOnCurrentSource();
+    if (els.video.currentTime === 0) {
+      beginIntro();
+    } else {
+      els.video.addEventListener("seeked", beginIntro, { once: true });
+      els.video.currentTime = 0;
+    }
+  } else if (state.mode === "demo") {
+    state.demoTime = 0;
+    startIntroOnCurrentSource();
+  }
 });
 
 els.seekBar.addEventListener("input", () => {
