@@ -65,16 +65,6 @@ body {
   box-shadow: 0 0 12px var(--green);
 }
 
-.badge {
-  font-size: 0.75rem;
-  font-family: var(--mono);
-  color: var(--green);
-  border: 1px solid rgba(85, 255, 125, 0.35);
-  background: rgba(85, 255, 125, 0.08);
-  padding: 3px 8px;
-  border-radius: 999px;
-}
-
 .topbar-actions {
   display: flex;
   gap: 10px;
@@ -150,6 +140,10 @@ body {
   gap: 6px;
   font-size: 0.8rem;
   color: var(--muted);
+}
+
+.field-full {
+  grid-column: 1 / -1;
 }
 
 .field strong {
@@ -336,9 +330,11 @@ select {
   accent-color: var(--green);
 }
 
-.speed-pills {
+.speed-pills,
+.theme-pills {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
   padding: 3px;
   background: #0a0d12;
@@ -346,7 +342,13 @@ select {
   border-radius: 999px;
 }
 
-.speed-pill {
+.theme-pills {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.speed-pill,
+.theme-pill {
   border: none;
   border-radius: 999px;
   padding: 5px 10px;
@@ -359,17 +361,35 @@ select {
   transition: background 0.15s ease, color 0.15s ease;
 }
 
-.speed-pill:hover:not(:disabled) {
+.speed-pill:hover:not(:disabled),
+.theme-pill:hover:not(:disabled) {
   color: var(--text);
   background: rgba(255, 255, 255, 0.06);
 }
 
-.speed-pill.active {
+.speed-pill.active,
+.theme-pill.active {
   background: var(--green);
   color: #06130a;
 }
 
-.speed-pill:disabled {
+.theme-pill[data-theme="color"].active {
+  background: linear-gradient(90deg, #ff5f6d, #ffc371, #55ff7d, #38bdf8);
+  color: #06080b;
+}
+
+.theme-pill[data-theme="amber"].active {
+  background: var(--amber);
+  color: #160e03;
+}
+
+.theme-pill[data-theme="white"].active {
+  background: #ebf0f5;
+  color: #090b0f;
+}
+
+.speed-pill:disabled,
+.theme-pill:disabled {
   opacity: 0.42;
   cursor: not-allowed;
 }

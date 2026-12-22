@@ -23,7 +23,7 @@ const els = {
   introVal: document.getElementById("introVal"),
   speedInput: document.getElementById("speedInput"),
   speedVal: document.getElementById("speedVal"),
-  themeInput: document.getElementById("themeInput"),
+  themePills: Array.from(document.querySelectorAll("#themePills .theme-pill")),
   denseInput: document.getElementById("denseInput"),
   invertInput: document.getElementById("invertInput"),
   muteInput: document.getElementById("muteInput"),
@@ -64,6 +64,7 @@ const state = {
   particles: [],
   contrastLow: 16,
   contrastHigh: 240,
+  theme: "color",
   demoTime: 0,
   lastRenderTime: 0,
   lastLoopTick: 0,
@@ -222,7 +223,7 @@ function renderAsciiSnapshot(snapshot) {
   ctx.fillStyle = "#06080b";
   ctx.fillRect(0, 0, els.canvas.width, els.canvas.height);
 
-  const fixedColor = THEME_COLORS[els.themeInput.value];
+  const fixedColor = THEME_COLORS[state.theme];
   if (fixedColor !== null) {
     ctx.fillStyle = fixedColor;
     for (let r = 0; r < lines.length; r++) {
@@ -277,7 +278,7 @@ function renderScatterStep(progress) {
   ctx.fillRect(0, 0, els.canvas.width, els.canvas.height);
 
   const eased = easeOutCubic(progress);
-  const fixedColor = THEME_COLORS[els.themeInput.value];
+  const fixedColor = THEME_COLORS[state.theme];
   const useRgb = fixedColor === null;
   if (!useRgb) {
     ctx.fillStyle = fixedColor;
@@ -640,6 +641,20 @@ els.speedInput.addEventListener("input", () => {
 for (const pill of els.speedPills) {
   pill.addEventListener("click", () => {
     applyPlaybackSpeed(pill.dataset.speed);
+  });
+}
+
+for (const pill of els.themePills) {
+  pill.addEventListener("click", () => {
+    const nextTheme = pill.dataset.theme;
+    if (!(nextTheme in THEME_COLORS)) return;
+    state.theme = nextTheme;
+    for (const p of els.themePills) {
+      p.classList.toggle("active", p === pill);
+    }
+    if (!state.inIntro && state.mode !== "idle") {
+      renderCurrentSourceFrame();
+    }
   });
 }
 

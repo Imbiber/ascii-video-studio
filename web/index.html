@@ -12,7 +12,6 @@
       <div class="brand">
         <span class="brand-dot"></span>
         <h1>ASCII Video Studio</h1>
-        <span class="badge">100% Client-Side • $0 Hosting • No Size Limit</span>
       </div>
       <div class="topbar-actions">
         <button id="webcamBtn" class="btn btn-secondary" type="button">Live Webcam</button>
@@ -56,15 +55,15 @@
               <input id="speedInput" type="range" min="0.25" max="4" step="0.25" value="1" />
             </label>
 
-            <label class="field">
-              <span>Theme</span>
-              <select id="themeInput">
-                <option value="green" selected>Phosphor Green</option>
-                <option value="amber">Amber CRT</option>
-                <option value="white">Crisp White</option>
-                <option value="color">Original RGB Color</option>
-              </select>
-            </label>
+            <div class="field field-full">
+              <span>Color Theme</span>
+              <div class="theme-pills" id="themePills" role="group" aria-label="Color theme">
+                <button class="theme-pill active" type="button" data-theme="color">Original RGB</button>
+                <button class="theme-pill" type="button" data-theme="green">Green</button>
+                <button class="theme-pill" type="button" data-theme="amber">Amber</button>
+                <button class="theme-pill" type="button" data-theme="white">White</button>
+              </div>
+            </div>
           </div>
 
           <div class="toggle-row">
