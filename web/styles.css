@@ -366,23 +366,7 @@ select {
     inset -3px -3px 0 var(--diamond-lo);
 }
 
-.status-card {
-  background: #20232b;
-}
-
-.status-note {
-  margin: 0;
-  padding: 10px;
-  background: #0d0f14;
-  border: 2px solid #07080a;
-  box-shadow: inset 2px 2px 0 #050608;
-  font-family: var(--mono);
-  font-size: 0.78rem;
-  color: #8bf06c;
-  line-height: 1.45;
-}
-
-.status-note.error {
+.dropzone-sub.error {
   color: var(--danger);
 }
 
@@ -415,6 +399,7 @@ select {
   width: auto;
   height: auto;
   object-fit: contain;
+  image-rendering: auto;
 }
 
 .empty-overlay {

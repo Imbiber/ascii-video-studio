@@ -78,11 +78,13 @@ const els = {
   introVal: document.getElementById("introVal"),
   speedInput: document.getElementById("speedInput"),
   speedVal: document.getElementById("speedVal"),
+  contrastInput: document.getElementById("contrastInput"),
+  contrastVal: document.getElementById("contrastVal"),
   themePills: Array.from(document.querySelectorAll("#themePills .theme-pill")),
+  sharpenInput: document.getElementById("sharpenInput"),
   denseInput: document.getElementById("denseInput"),
   invertInput: document.getElementById("invertInput"),
   muteInput: document.getElementById("muteInput"),
-  statusNote: document.getElementById("statusNote"),
   canvas: document.getElementById("asciiCanvas"),
   emptyOverlay: document.getElementById("emptyOverlay"),
   playPauseBtn: document.getElementById("playPauseBtn"),
@@ -123,6 +125,9 @@ const state = {
   rotation: 0,
   srcWidth: 640,
   srcHeight: 360,
+  logicalWidth: 960,
+  logicalHeight: 540,
+  dpr: 1,
   demoTime: 0,
   lastRenderTime: 0,
   lastLoopTick: 0,
@@ -142,8 +147,12 @@ function formatTime(seconds) {
 }
 
 function setStatus(message, isError = false) {
-  els.statusNote.textContent = message;
-  els.statusNote.classList.toggle("error", isError);
+  if (!isError) {
+    els.fileInfo.classList.remove("error");
+    return;
+  }
+  els.fileInfo.textContent = message;
+  els.fileInfo.classList.add("error");
 }
 
 function easeOutCubic(t) {
@@ -171,21 +180,37 @@ function updateGridGeometry(srcW, srcH) {
   sampleCanvas.width = cols;
   sampleCanvas.height = rows;
 
-  const targetWidth = Math.min(1120, Math.max(640, cols * 8));
-  const fontSize = Math.max(8, Math.floor((targetWidth - 32) / (cols * 0.62)));
-  ctx.font = `${fontSize}px "JetBrains Mono", Menlo, Consolas, monospace`;
+  const wrap = els.canvas.parentElement;
+  const wrapW = wrap && wrap.clientWidth > 0 ? wrap.clientWidth : 960;
+  const wrapH = wrap && wrap.clientHeight > 0 ? wrap.clientHeight : 600;
+  const fitWidthByHeight = wrapH * (effW / effH);
+  const targetWidth = Math.max(420, Math.min(1120, Math.round(Math.min(wrapW, fitWidthByHeight))));
+  const fontSize = Math.max(8, Math.floor((targetWidth - 24) / (cols * 0.62)));
+  const fontSpec = `600 ${fontSize}px "JetBrains Mono", Menlo, Consolas, monospace`;
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.font = fontSpec;
   const metrics = ctx.measureText("M");
   state.cellW = Math.max(5, Math.ceil(metrics.width));
-  state.cellH = Math.max(8, Math.ceil(fontSize * 1.15));
-  state.marginX = 16;
-  state.marginY = 16;
+  state.cellH = Math.max(8, Math.ceil(fontSize * 1.12));
+  state.marginX = 12;
+  state.marginY = 12;
 
   const rawW = cols * state.cellW + state.marginX * 2;
   const rawH = rows * state.cellH + state.marginY * 2;
-  els.canvas.width = rawW + (rawW % 2);
-  els.canvas.height = rawH + (rawH % 2);
-  els.canvas.style.aspectRatio = `${els.canvas.width} / ${els.canvas.height}`;
-  ctx.font = `${fontSize}px "JetBrains Mono", Menlo, Consolas, monospace`;
+  const logicalW = rawW + (rawW % 2);
+  const logicalH = rawH + (rawH % 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  state.logicalWidth = logicalW;
+  state.logicalHeight = logicalH;
+  state.dpr = dpr;
+
+  els.canvas.width = Math.round(logicalW * dpr);
+  els.canvas.height = Math.round(logicalH * dpr);
+  els.canvas.style.aspectRatio = `${logicalW} / ${logicalH}`;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.font = fontSpec;
   ctx.textBaseline = "top";
 }
 
@@ -250,6 +275,36 @@ function drawProceduralDemo(t) {
   });
 }
 
+function percentileFromHistogram(hist, totalPixels, pct) {
+  const target = Math.floor((totalPixels - 1) * pct);
+  let acc = 0;
+  for (let b = 0; b < 256; b++) {
+    acc += hist[b];
+    if (acc > target) return b;
+  }
+  return 255;
+}
+
+function sharpenLuminance(rawLum, cols, rows, amount = 0.55) {
+  const out = new Float32Array(rawLum.length);
+  for (let r = 0; r < rows; r++) {
+    const rowOff = r * cols;
+    const upOff = Math.max(0, r - 1) * cols;
+    const dnOff = Math.min(rows - 1, r + 1) * cols;
+    for (let c = 0; c < cols; c++) {
+      const idx = rowOff + c;
+      const center = rawLum[idx];
+      const left = rawLum[rowOff + Math.max(0, c - 1)];
+      const right = rawLum[rowOff + Math.min(cols - 1, c + 1)];
+      const up = rawLum[upOff + c];
+      const down = rawLum[dnOff + c];
+      const boosted = center + amount * (4 * center - left - right - up - down);
+      out[idx] = Math.max(0, Math.min(255, boosted));
+    }
+  }
+  return out;
+}
+
 function sampleSourceToAscii(sourceElement, mirror = false) {
   const cols = state.cols;
   const rows = state.rows;
@@ -259,6 +314,8 @@ function sampleSourceToAscii(sourceElement, mirror = false) {
   const drawH = swapped ? cols : rows;
 
   sampleCtx.save();
+  sampleCtx.imageSmoothingEnabled = true;
+  sampleCtx.imageSmoothingQuality = "high";
   sampleCtx.translate(cols / 2, rows / 2);
   if (mirror) {
     sampleCtx.scale(-1, 1);
@@ -271,23 +328,34 @@ function sampleSourceToAscii(sourceElement, mirror = false) {
 
   const rgba = sampleCtx.getImageData(0, 0, cols, rows).data;
   const totalPixels = cols * rows;
-  const lum = new Float32Array(totalPixels);
+  const rawLum = new Float32Array(totalPixels);
 
-  let frameMin = 255;
-  let frameMax = 0;
   for (let i = 0; i < totalPixels; i++) {
     const p = i * 4;
-    const y = 0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2];
-    lum[i] = y;
-    if (y < frameMin) frameMin = y;
-    if (y > frameMax) frameMax = y;
+    rawLum[i] = 0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2];
   }
 
-  // Exponentially smooth contrast bounds to avoid harsh frame-to-frame flicker
-  state.contrastLow = state.contrastLow * 0.85 + frameMin * 0.15;
-  state.contrastHigh = state.contrastHigh * 0.85 + frameMax * 0.15;
-  const low = Math.min(state.contrastLow, frameMin);
-  const span = Math.max(state.contrastHigh - low, 1e-3);
+  const lum = els.sharpenInput.checked ? sharpenLuminance(rawLum, cols, rows, 0.55) : rawLum;
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < totalPixels; i++) {
+    hist[Math.min(255, Math.max(0, lum[i] | 0))] += 1;
+  }
+
+  const frameLow = percentileFromHistogram(hist, totalPixels, 0.03);
+  const frameHigh = percentileFromHistogram(hist, totalPixels, 0.97);
+
+  // Smooth percentile contrast bounds to prevent flicker while avoiding outlier washout
+  state.contrastLow = state.contrastLow * 0.8 + frameLow * 0.2;
+  state.contrastHigh = state.contrastHigh * 0.8 + frameHigh * 0.2;
+  let low = state.contrastLow;
+  let high = state.contrastHigh;
+  if (high - low < 24) {
+    const mid = (low + high) * 0.5;
+    low = Math.max(0, mid - 12);
+    high = Math.min(255, mid + 12);
+  }
+  const span = Math.max(high - low, 1e-3);
+  const contrast = parseFloat(els.contrastInput.value) || 1.3;
 
   const ramp = getActiveRamp();
   const rampLast = ramp.length - 1;
@@ -298,7 +366,8 @@ function sampleSourceToAscii(sourceElement, mirror = false) {
     let rowStr = "";
     const rowOffset = r * cols;
     for (let c = 0; c < cols; c++) {
-      const norm = Math.max(0, Math.min(1, (lum[rowOffset + c] - low) / span));
+      const linear = (lum[rowOffset + c] - low) / span;
+      const norm = Math.max(0, Math.min(1, (linear - 0.5) * contrast + 0.5));
       norms[rowOffset + c] = norm;
       const idx = Math.round(norm * rampLast);
       rowStr += ramp[idx];
@@ -331,7 +400,7 @@ function getThemedGlyphColor(theme, snapshot, row, col, offset, timeSec) {
 function renderAsciiSnapshot(snapshot) {
   const { lines } = snapshot;
   ctx.fillStyle = "#06080b";
-  ctx.fillRect(0, 0, els.canvas.width, els.canvas.height);
+  ctx.fillRect(0, 0, state.logicalWidth, state.logicalHeight);
 
   const theme = state.theme;
   const fixedColor = THEME_COLORS[theme];
@@ -359,8 +428,8 @@ function renderAsciiSnapshot(snapshot) {
 function buildParticlesFromSnapshot(snapshot) {
   const { lines } = snapshot;
   const particles = [];
-  const maxX = Math.max(1, els.canvas.width - state.cellW);
-  const maxY = Math.max(1, els.canvas.height - state.cellH);
+  const maxX = Math.max(1, state.logicalWidth - state.cellW);
+  const maxY = Math.max(1, state.logicalHeight - state.cellH);
   const timeSec = performance.now() / 1000;
 
   for (let r = 0; r < lines.length; r++) {
@@ -385,7 +454,7 @@ function buildParticlesFromSnapshot(snapshot) {
 
 function renderScatterStep(progress) {
   ctx.fillStyle = "#06080b";
-  ctx.fillRect(0, 0, els.canvas.width, els.canvas.height);
+  ctx.fillRect(0, 0, state.logicalWidth, state.logicalHeight);
 
   const eased = easeOutCubic(progress);
   const fixedColor = THEME_COLORS[state.theme];
@@ -743,6 +812,21 @@ els.speedInput.addEventListener("input", () => {
   applyPlaybackSpeed(els.speedInput.value);
 });
 
+els.contrastInput.addEventListener("input", () => {
+  els.contrastVal.textContent = `${parseFloat(els.contrastInput.value).toFixed(1)}x`;
+  if (!state.inIntro && state.mode !== "idle") {
+    renderCurrentSourceFrame();
+  }
+});
+
+for (const checkbox of [els.sharpenInput, els.denseInput, els.invertInput]) {
+  checkbox.addEventListener("change", () => {
+    if (!state.inIntro && state.mode !== "idle") {
+      renderCurrentSourceFrame();
+    }
+  });
+}
+
 for (const pill of els.speedPills) {
   pill.addEventListener("click", () => {
     applyPlaybackSpeed(pill.dataset.speed);
@@ -773,3 +857,13 @@ if (window.innerWidth <= 640) {
   els.colsInput.value = "70";
   els.colsVal.textContent = "70";
 }
+
+let resizeTimer = null;
+window.addEventListener("resize", () => {
+  if (resizeTimer !== null) clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (!state.inIntro && state.mode !== "idle") {
+      refreshGridForCurrentSource();
+    }
+  }, 150);
+});
